@@ -104,21 +104,27 @@ class MatomoService
             $url .= "?module=API&";
             $url .= $args;
             $url .= "&format=json";
-            $url .= "&token_auth=976b82996e8a81fbaf428002aa986b0b";
+            $url .= "&token_auth=".urlencode((string) $this->tokenAuth);
           
             $start = microtime(true);
-            $fetched = @file_get_contents($url);
-            $duration = microtime(true) - $start;
-            
             $status = 0;
-            if (isset($http_response_header) && is_array($http_response_header)) {
-                foreach ($http_response_header as $header) {
-                    if (preg_match('#^HTTP/\d+\.\d+ (\d+)#', $header, $matches)) {
+            $fetched = false;
+            // Les en-têtes sont lus via le flux : fonctionne sur toutes les versions de PHP,
+            // sans la variable $http_response_header dépréciée en PHP 8.5.
+            $stream = @fopen($url, 'r', false, stream_context_create(['http' => ['ignore_errors' => true]]));
+            if ($stream !== false) {
+                foreach (stream_get_meta_data($stream)['wrapper_data'] ?? [] as $header) {
+                    // En cas de redirection, le dernier statut est celui de la réponse finale.
+                    if (preg_match('#^HTTP/[\d.]+ (\d+)#', $header, $matches)) {
                         $status = (int) $matches[1];
-                        break;
                     }
                 }
+                if ($status === 200) {
+                    $fetched = stream_get_contents($stream);
+                }
+                fclose($stream);
             }
+            $duration = microtime(true) - $start;
             
             $success = $status === 200;
             
@@ -133,7 +139,7 @@ class MatomoService
                 $this->nbErrorLogs++;
             }
             
-            $results=json_decode($fetched);
+            $results=json_decode((string) $fetched);
             return($results);
         
     }
